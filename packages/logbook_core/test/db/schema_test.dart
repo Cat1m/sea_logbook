@@ -92,6 +92,21 @@ void main() {
     );
   });
 
+  test('INSERT OR REPLACE không ghi đè được mục đã có', () async {
+    await insertEntry('e1', 1);
+
+    for (final (id, seq) in [('e1', 2), ('e2', 1)]) {
+      await expectLater(
+        db.customStatement(
+          'INSERT OR REPLACE INTO ledger VALUES '
+          "('$id','t1',$seq,'trip','t1',1,NULL,0,'x','p','h')",
+        ),
+        appendOnly,
+        reason: '$id seq $seq',
+      );
+    }
+  });
+
   test('hai mục cùng (trip_id, seq) → lỗi UNIQUE', () async {
     await insertEntry('e1', 1);
 
