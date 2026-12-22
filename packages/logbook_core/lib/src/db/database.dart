@@ -5,7 +5,7 @@ import 'package:drift/native.dart';
 
 part 'database.g.dart';
 
-@DriftDatabase()
+@DriftDatabase(include: {'tables.drift'})
 class LogbookDatabase extends _$LogbookDatabase {
   LogbookDatabase(super.e);
 
