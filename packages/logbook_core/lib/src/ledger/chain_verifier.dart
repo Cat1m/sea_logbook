@@ -57,7 +57,7 @@ class ChainVerifier {
     // giữa các truy vấn sẽ bị hiểu là sổ cái bị cắt.
     List<int>? key;
     try {
-      key = await _keys.loadOrCreate();
+      key = await _keys.loadOrCreate().timeout(const Duration(seconds: 3));
     } catch (_) {
       key = null;
     }

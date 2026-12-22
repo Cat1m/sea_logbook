@@ -233,14 +233,34 @@ void main() {
   test('mẻ số tăng 1, 2, 3; hoàn tác mẻ 2 rồi thả lại vẫn là mẻ 2', () async {
     final trip = await departed();
     await haulOnce(trip);
-    final second = idOf(await service.startHaul(trip));
-    expect((await haulRecord(second))!['sequence_no'], 2);
+    final started = await service.startHaul(trip) as Queued;
+    expect((await haulRecord(started.entityId))!['sequence_no'], 2);
 
-    await queue.undoLast();
+    await queue.undo(started.pendingId);
     final again = await haulOnce(trip);
     expect((await haulRecord(again))!['sequence_no'], 2);
     final third = await haulOnce(trip);
     expect((await haulRecord(third))!['sequence_no'], 3);
+  });
+
+  test('còn dòng không lưu được → cập bến và nộp phải xác nhận', () async {
+    final trip = await departed();
+    await queue.flushAll();
+    await service.startHaul(trip);
+    await db.customStatement("UPDATE pending_write SET meta_json = 'xx{'");
+
+    Future<WriteResult> arrive({bool ignoreFailed = false}) => service.arrive(
+      trip,
+      port: 'x',
+      signaturePng: [1],
+      ignoreFailed: ignoreFailed,
+    );
+
+    expect(await arrive(), rejected(RejectReason.hasFailedRecords));
+    expect(await arrive(ignoreFailed: true), isA<Queued>());
+    await queue.flushAll();
+    expect(await service.submit(trip), rejected(RejectReason.hasFailedRecords));
+    expect(await service.submit(trip, ignoreFailed: true), isA<Queued>());
   });
 
   test('saveCatch lần hai: 1 phiên bản sửa và 1 phiên bản xóa', () async {
@@ -296,9 +316,13 @@ void main() {
     final trip = await departed();
     final haul = await haulOnce(trip);
     await queue.flushAll();
-    await service.saveCatch(haul, [line('a', 1), line('b', 1), line('c', 1)]);
+    final saved = await service.saveCatch(haul, [
+      line('a', 1),
+      line('b', 1),
+      line('c', 1),
+    ]);
 
-    await queue.undoLast();
+    await queue.undo((saved as Queued).pendingId);
     await queue.flushAll();
 
     expect(await rows('SELECT * FROM catch_item'), isEmpty);

@@ -51,34 +51,34 @@ void main() {
   });
 
   test('hoàn tác trong 10 giây → sổ cái không có dấu vết', () async {
-    await queue.enqueue(haul({'sequence_no': 1}), testMeta());
+    final id = await queue.enqueue(haul({'sequence_no': 1}), testMeta());
 
-    expect(await queue.undoLast(), isTrue);
+    expect(await queue.undo(id), isTrue);
     now += 60000;
     await queue.drain();
 
     expect(await ledger(), isEmpty);
     expect(await rows('SELECT * FROM fishing_operation'), isEmpty);
-    expect(await queue.undoLast(), isFalse);
+    expect(await queue.undo(id), isFalse);
   });
 
   test('hoàn tác chỉ hủy nhóm mới nhất, hủy cả nhóm', () async {
     await queue.enqueue(haul({'sequence_no': 1}), testMeta());
-    await queue.enqueueBatch([
+    final batch = await queue.enqueueBatch([
       for (final id in ['a', 'b', 'c']) haul({}, id: id),
     ], testMeta());
 
-    await queue.undoLast();
+    await queue.undo(batch);
     await queue.flushAll();
 
     expect((await ledger()).map((e) => e['entity_id']), ['h1']);
   });
 
-  test('sau khi đã nối, undoLast trả false, sổ cái giữ nguyên', () async {
-    await queue.enqueue(haul({}), testMeta());
+  test('sau khi đã nối, undo trả false, sổ cái giữ nguyên', () async {
+    final id = await queue.enqueue(haul({}), testMeta());
     await queue.flushAll();
 
-    expect(await queue.undoLast(), isFalse);
+    expect(await queue.undo(id), isFalse);
     expect(await ledger(), hasLength(1));
   });
 
@@ -184,11 +184,11 @@ void main() {
   });
 
   test('giờ máy chỉnh lùi vài giây không làm mất cửa sổ hoàn tác', () async {
-    await queue.enqueue(haul({}), testMeta());
+    final id = await queue.enqueue(haul({}), testMeta());
     now -= 3000;
 
     expect(await queue.drain(), 0);
-    expect(await queue.undoLast(), isTrue);
+    expect(await queue.undo(id), isTrue);
   });
 
   test('dòng chờ có loại lạ được giữ lại, không làm kẹt hàng đợi', () async {
@@ -241,7 +241,7 @@ void main() {
   });
 
   test('một dòng chờ hỏng được giữ lại, không làm kẹt hàng đợi', () async {
-    await queue.enqueue(haul({}), testMeta());
+    final bad = await queue.enqueue(haul({}), testMeta());
     await db.customStatement("UPDATE pending_write SET change_json = 'xx{'");
     await queue.enqueue(haul({}, id: 'h2'), testMeta());
 
@@ -249,7 +249,7 @@ void main() {
 
     expect((await ledger()).single['entity_id'], 'h2');
     expect(await queue.failedCount(), 1);
-    expect(await queue.undoLast(), isFalse);
+    expect(await queue.undo(bad), isFalse);
     expect(await rows('SELECT * FROM pending_write'), hasLength(1));
   });
 
@@ -265,6 +265,86 @@ void main() {
 
     await db.customStatement('DROP TRIGGER boom');
     expect(await queue.flushAll(), 1);
+  });
+
+  test('bấm Hoàn tác hai lần → chỉ mất bản ghi của nút đó', () async {
+    await queue.enqueue(haul({'sequence_no': 1}), testMeta());
+    final second = await queue.enqueue(haul({}, id: 'h2'), testMeta());
+
+    expect(await queue.undo(second), isTrue);
+    expect(await queue.undo(second), isFalse);
+    expect(await queue.pendingChanges(), hasLength(1));
+  });
+
+  test('nút Hoàn tác cũ không hủy được khi đã có bản ghi mới hơn', () async {
+    final first = await queue.enqueue(haul({}), testMeta());
+    await queue.enqueue(haul({}, id: 'h2'), testMeta());
+
+    expect(await queue.undo(first), isFalse);
+    expect(await queue.pendingChanges(), hasLength(2));
+  });
+
+  test(
+    'bấm Thả trong lúc flushAll chờ kho khóa → vẫn hoàn tác được và nhận GPS',
+    () async {
+      final hang = _HangingKeyStore();
+      final slow = PendingQueue(
+        db,
+        LedgerWriter(db, hang, IdSequence().call),
+        () => now,
+      );
+      await slow.enqueue(haul({}), testMeta());
+      final flushing = slow.flushAll();
+      await pumpEventQueue();
+
+      final late = await slow.enqueue(
+        haul({}, id: 'h2'),
+        testMeta(),
+        slot: PositionSlot.set,
+      );
+      hang.release.complete(null);
+
+      expect(await flushing, 1);
+      expect(
+        await slow.setPosition(late, const Fix(latE6: 1, lonE6: 2)),
+        isTrue,
+      );
+      expect(await slow.undo(late), isTrue);
+    },
+  );
+
+  test('dòng tạo mẻ bị giữ lại → phần sau của mẻ đó cũng bị giữ', () async {
+    await queue.enqueue(haul({'sequence_no': 1}), testMeta());
+    await db.customStatement("UPDATE pending_write SET meta_json = 'xx{'");
+    await queue.enqueue(haul({'haul_end_time_ms': 2}), testMeta());
+
+    expect(await queue.flushAll(), 0);
+    expect(await ledger(), isEmpty);
+    expect(await queue.failedCount('t1'), 2);
+    expect(await queue.failedCount('khac'), 0);
+  });
+
+  test('bản sửa bị giữ lại không chặn lần lưu lại', () async {
+    await queue.enqueue(haul({'sequence_no': 1}), testMeta());
+    await queue.flushAll();
+    await queue.enqueue(haul({'sequence_no': 2}), testMeta());
+    await db.customStatement("UPDATE pending_write SET meta_json = 'xx{'");
+    await queue.enqueue(haul({'sequence_no': 3}), testMeta());
+
+    expect(await queue.flushAll(), 1);
+    expect(await queue.failedCount(), 1);
+  });
+
+  test('ô hỏng trong bảng mẻ không làm mất lần Thu', () async {
+    await queue.enqueue(haul({'sequence_no': 1, 'set_time_ms': 1}), testMeta());
+    await queue.flushAll();
+    await db.customStatement(
+      "UPDATE fishing_operation SET set_time_ms = 'abc'",
+    );
+    await queue.enqueue(haul({'haul_end_time_ms': 2}), testMeta());
+
+    expect(await queue.flushAll(), 1);
+    expect(await queue.failedCount(), 0);
   });
 
   test('kho khóa treo không chặn lệnh Lưu trong lúc đang nối', () async {
@@ -283,7 +363,8 @@ void main() {
     hang.release.complete(null);
     await draining;
 
-    expect(await ledger(), hasLength(2));
+    expect(await ledger(), hasLength(1));
+    expect(await stuck.pendingChanges(), hasLength(1));
   });
 }
 

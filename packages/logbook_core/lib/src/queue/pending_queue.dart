@@ -119,14 +119,16 @@ class PendingQueue {
         return true;
       });
 
-  Future<bool> undoLast() => _db.transaction(() async {
+  /// Chỉ hủy khi [pendingId] vẫn là nhóm mới nhất: bấm đúp hay nút cũ còn trên
+  /// màn hình không được xóa bản ghi khác.
+  Future<bool> undo(int pendingId) => _db.transaction(() async {
     final last =
         await (_db.select(_db.pendingWrite)
               ..where((w) => w.error.isNull())
               ..orderBy([(w) => OrderingTerm.desc(w.batchId)])
               ..limit(1))
             .getSingleOrNull();
-    if (last == null) return false;
+    if (last == null || last.batchId != pendingId) return false;
     await (_db.delete(
       _db.pendingWrite,
     )..where((w) => w.batchId.equals(last.batchId) & w.error.isNull())).go();
@@ -134,10 +136,19 @@ class PendingQueue {
   });
 
   /// Nối các nhóm đã tới hạn, dừng ở nhóm đầu tiên chưa tới hạn.
-  Future<int> drain() => _commit(force: false);
+  Future<int> drain() => _commit(forceUpTo: 0);
 
-  /// Nối hết ngay; gọi khi mở app và trước khi xuất, cập bến, nộp.
-  Future<int> flushAll() => _commit(force: true);
+  /// Nối ngay mọi dòng đã có lúc gọi; gọi khi mở app và trước khi xuất, cập
+  /// bến, nộp. Dòng bấm sau đó vẫn giữ cửa sổ hoàn tác và chờ GPS.
+  Future<int> flushAll() async {
+    final newest =
+        await (_db.select(_db.pendingWrite)
+              ..where((w) => w.error.isNull())
+              ..orderBy([(w) => OrderingTerm.desc(w.id)])
+              ..limit(1))
+            .getSingleOrNull();
+    return newest == null ? 0 : _commit(forceUpTo: newest.id);
+  }
 
   Future<List<Change>> pendingChanges() async => [
     for (final row
@@ -148,18 +159,21 @@ class PendingQueue {
       if (_decode(row) case final decoded?) decoded.$1,
   ];
 
-  Future<int> failedCount() async => (await (_db.select(
-    _db.pendingWrite,
-  )..where((w) => w.error.isNotNull())).get()).length;
+  Future<int> failedCount([String? tripId]) async =>
+      (await (_db.select(
+            _db.pendingWrite,
+          )..where((w) => w.error.isNotNull())).get())
+          .where((w) => tripId == null || w.tripId == tripId)
+          .length;
 
-  Future<int> _commit({required bool force}) async {
+  Future<int> _commit({required int forceUpTo}) async {
     if (await _oldest() == null) return 0;
     // Lấy khóa ngoài transaction để kho khóa chậm không chặn lệnh Lưu.
     final key = await _writer.loadKey();
     var total = 0;
     while (true) {
       final committed = await _db.transaction(
-        () => _commitOldest(key, force: force),
+        () => _commitOldest(key, forceUpTo: forceUpTo),
       );
       if (committed == null) return total;
       total += committed;
@@ -174,7 +188,7 @@ class PendingQueue {
           .getSingleOrNull();
 
   /// Null khi không còn gì để nối lúc này.
-  Future<int?> _commitOldest(List<int>? key, {required bool force}) async {
+  Future<int?> _commitOldest(List<int>? key, {required int forceUpTo}) async {
     final oldest = await _oldest();
     if (oldest == null) return null;
     final batch =
@@ -184,7 +198,11 @@ class PendingQueue {
               )
               ..orderBy([(w) => OrderingTerm.asc(w.id)]))
             .get();
-    if (!force && !batch.every(_ready)) return null;
+    if (oldest.batchId > forceUpTo && !batch.every(_ready)) return null;
+    if (await _continuesParked(batch)) {
+      await _park(batch, 'phần đầu của bản ghi đã bị giữ lại');
+      return 0;
+    }
 
     try {
       // Transaction lồng: nhóm hỏng giữa chừng thì không nối nửa nhóm.
@@ -215,6 +233,45 @@ class PendingQueue {
   Future<void> _park(List<PendingWriteData> batch, Object error) async {
     for (final row in batch) {
       await _update(row.id, PendingWriteCompanion(error: Value('$error')));
+    }
+  }
+
+  /// Bản ghi chưa từng vào chuỗi mà dòng tạo nó đã bị giữ: nối phần sau sẽ ra
+  /// một mảnh, vd mẻ chỉ có lần Thu.
+  Future<bool> _continuesParked(List<PendingWriteData> batch) async {
+    final parked = {
+      for (final row in await (_db.select(
+        _db.pendingWrite,
+      )..where((w) => w.error.isNotNull())).get())
+        if (_changeOf(row) case final change?) (change.tripId, change.entityId),
+    };
+    if (parked.isEmpty) return false;
+    for (final row in batch) {
+      final change = _changeOf(row);
+      if (change == null) continue;
+      for (final id in [change.entityId, change.patch['operation_id']]) {
+        if (id is! String || !parked.contains((change.tripId, id))) continue;
+        final saved = await _db
+            .customSelect(
+              'SELECT 1 FROM ledger WHERE trip_id = ? AND entity_id = ? LIMIT 1',
+              variables: [Variable(change.tripId), Variable(id)],
+            )
+            .get();
+        if (saved.isEmpty) return true;
+      }
+    }
+    return false;
+  }
+
+  Change? _changeOf(PendingWriteData row) {
+    try {
+      return Change.fromJson(
+        (jsonDecode(row.changeJson) as Map).cast<String, Object?>(),
+      );
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
     }
   }
 
@@ -263,15 +320,17 @@ class PendingQueue {
   }
 
   Future<ClockMark?> _previousClock(String tripId) async {
-    final last =
-        await (_db.select(_db.ledger)
-              ..where((l) => l.tripId.equals(tripId))
-              ..orderBy([(l) => OrderingTerm.desc(l.seq)])
-              ..limit(1))
-            .getSingleOrNull();
-    if (last == null) return null;
+    // Đọc thô cả ở đây và dưới kia: tính cờ không bao giờ được chặn việc lưu.
+    final last = await _db
+        .customSelect(
+          'SELECT body FROM ledger WHERE trip_id = ? ORDER BY seq DESC LIMIT 1',
+          variables: [Variable(tripId)],
+        )
+        .getSingleOrNull();
+    final body = last?.data['body'];
+    if (body is! String) return null;
     try {
-      final meta = (jsonDecode(last.body) as Map)['meta'] as Map;
+      final meta = (jsonDecode(body) as Map)['meta'] as Map;
       final clock = meta['clock'] as Map?;
       return clock == null
           ? null
@@ -289,22 +348,37 @@ class PendingQueue {
             change.patch.containsKey('haul_end_time_ms'))) {
       return false;
     }
-    final hauls = await (_db.select(
-      _db.fishingOperation,
-    )..where((h) => h.tripId.equals(change.tripId))).get();
-    final mine = hauls.where((h) => h.id == change.entityId).firstOrNull;
-    final sequence = change.patch['sequence_no'] as int? ?? mine?.sequenceNo;
+    int? number(Object? value) => value is int ? value : null;
+    final hauls = [
+      for (final row
+          in await _db
+              .customSelect(
+                'SELECT * FROM fishing_operation WHERE trip_id = ?',
+                variables: [Variable(change.tripId)],
+              )
+              .get())
+        row.data,
+    ];
+    final mine = hauls.where((h) => h['id'] == change.entityId).firstOrNull;
+    final sequence =
+        number(change.patch['sequence_no']) ?? number(mine?['sequence_no']);
     int? previousSet;
     if (change.patch.containsKey('set_time_ms') && sequence != null) {
-      final before =
-          hauls.where((h) => (h.sequenceNo ?? sequence) < sequence).toList()
-            ..sort((a, b) => a.sequenceNo!.compareTo(b.sequenceNo!));
-      previousSet = before.lastOrNull?.setTimeMs;
+      int? closest;
+      for (final haul in hauls) {
+        final other = number(haul['sequence_no']);
+        if (other == null || other >= sequence) continue;
+        if (closest != null && other <= closest) continue;
+        closest = other;
+        previousSet = number(haul['set_time_ms']);
+      }
     }
     return outOfOrder(
-      setMs: change.patch['set_time_ms'] as int? ?? mine?.setTimeMs,
+      setMs:
+          number(change.patch['set_time_ms']) ?? number(mine?['set_time_ms']),
       haulEndMs:
-          change.patch['haul_end_time_ms'] as int? ?? mine?.haulEndTimeMs,
+          number(change.patch['haul_end_time_ms']) ??
+          number(mine?['haul_end_time_ms']),
       previousSetMs: previousSet,
     );
   }

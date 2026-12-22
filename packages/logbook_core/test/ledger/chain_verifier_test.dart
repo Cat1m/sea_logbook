@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -433,6 +434,21 @@ void main() {
     expect(await verify(), isA<ChainOk>());
     expect(await verifier.verify('t2'), isA<ChainBroken>());
   });
+
+  test('kho khóa treo → không xác minh được, không chờ mãi', () async {
+    await LedgerWriter(
+      db,
+      FakeKeyStore(),
+      IdSequence().call,
+    ).append(haul({}), testMeta());
+    final status = await ChainVerifier(
+      db,
+      _HangingKeyStore(),
+      DirectoryFileStore(Directory.systemTemp),
+    ).verify('t1').timeout(const Duration(seconds: 6));
+
+    expect(status, isA<ChainUnverifiable>());
+  });
 }
 
 class _UnreadableStore implements FileStore {
@@ -449,4 +465,9 @@ class _UnreadableStore implements FileStore {
     if (sha256 == _broken) throw const FileSystemException('đĩa lỗi');
     return _inner.read(sha256);
   }
+}
+
+class _HangingKeyStore implements ChainKeyStore {
+  @override
+  Future<List<int>?> loadOrCreate() => Completer<List<int>?>().future;
 }

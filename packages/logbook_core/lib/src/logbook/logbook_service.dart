@@ -44,6 +44,7 @@ enum RejectReason {
   haulAlreadyOpen,
   noOpenHaul,
   unknownRecord,
+  hasFailedRecords,
 }
 
 class CatchLine {
@@ -321,6 +322,7 @@ class LogbookService {
     String tripId, {
     required String port,
     required List<int> signaturePng,
+    bool ignoreFailed = false,
   }) => _serial(() async {
     Future<RejectReason?> check() async {
       final (_, reason) = await _openTrip(tripId, atSea: true);
@@ -335,6 +337,9 @@ class LogbookService {
     if (refused != null) return Rejected(refused);
     // Ngoài transaction: nối chuỗi cần kho khóa và ghi file có thể chậm.
     await _queue.flushAll();
+    if (!ignoreFailed && await _queue.failedCount(tripId) > 0) {
+      return const Rejected(RejectReason.hasFailedRecords);
+    }
     final signature = await _files.put(signaturePng);
     return _db.transaction(() async {
       final changed = await check();
@@ -352,31 +357,35 @@ class LogbookService {
     });
   });
 
-  Future<WriteResult> submit(String tripId) => _serial(() async {
-    Future<RejectReason?> check() async {
-      final (trip, reason) = await _openTrip(tripId);
-      if (reason != null) return reason;
-      return trip!['status'] == 'returned'
-          ? null
-          : RejectReason.tripNotReturned;
-    }
+  Future<WriteResult> submit(String tripId, {bool ignoreFailed = false}) =>
+      _serial(() async {
+        Future<RejectReason?> check() async {
+          final (trip, reason) = await _openTrip(tripId);
+          if (reason != null) return reason;
+          return trip!['status'] == 'returned'
+              ? null
+              : RejectReason.tripNotReturned;
+        }
 
-    final refused = await _db.transaction(check);
-    if (refused != null) return Rejected(refused);
-    await _queue.flushAll();
-    return _db.transaction(() async {
-      final changed = await check();
-      if (changed != null) return Rejected(changed);
-      final pendingId = await _queue.enqueue(
-        _change(EntityType.trip, tripId, tripId, {
-          'status': 'submitted',
-          'submitted_at_ms': _context.nowMs(),
-        }),
-        _meta(),
-      );
-      return Queued(pendingId, tripId);
-    });
-  });
+        final refused = await _db.transaction(check);
+        if (refused != null) return Rejected(refused);
+        await _queue.flushAll();
+        if (!ignoreFailed && await _queue.failedCount(tripId) > 0) {
+          return const Rejected(RejectReason.hasFailedRecords);
+        }
+        return _db.transaction(() async {
+          final changed = await check();
+          if (changed != null) return Rejected(changed);
+          final pendingId = await _queue.enqueue(
+            _change(EntityType.trip, tripId, tripId, {
+              'status': 'submitted',
+              'submitted_at_ms': _context.nowMs(),
+            }),
+            _meta(),
+          );
+          return Queued(pendingId, tripId);
+        });
+      });
 
   /// Bản ghi như người dùng đang thấy: bảng hiện tại cộng các dòng còn chờ.
   Future<LogRecord?> effectiveRecord(EntityType type, String id) =>
