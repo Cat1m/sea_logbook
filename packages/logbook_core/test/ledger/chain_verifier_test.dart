@@ -333,6 +333,96 @@ void main() {
     expect(await verify(), broken(2, BreakReason.head));
   });
 
+  test('ghi mẻ trong lúc đang kiểm không bị báo can thiệp', () async {
+    await writeHauls(3);
+
+    for (var i = 4; i < 14; i++) {
+      final pending = verify();
+      await writeHauls(1, from: i);
+      expect(await pending, isA<ChainOk>(), reason: 'lần $i');
+    }
+  });
+
+  test('lỗi database không phải bằng chứng bị sửa: ném ra ngoài', () async {
+    await writeHauls(1);
+    await db.customStatement('ALTER TABLE ledger RENAME TO ledger_mat');
+
+    await expectLater(verify(), throwsA(anything));
+  });
+
+  test('chain_head sai kiểu → ChainBroken(head), không ném', () async {
+    await writeHauls(1);
+    await db.customStatement("UPDATE chain_head SET seq = 'abc'");
+
+    expect(
+      await verify(),
+      isA<ChainBroken>().having((b) => b.reason, 'reason', BreakReason.head),
+    );
+  });
+
+  test('dòng giả mang trip_id lạ nhưng trỏ vào bản ghi của chuyến', () async {
+    await writeHauls(1);
+    for (final type in [EntityType.transshipment]) {
+      await writer.append(
+        Change(type: type, entityId: 'x1', tripId: 't1', patch: const {}),
+        testMeta(),
+      );
+    }
+    for (final (table, column, target) in [
+      ('catch_item', 'operation_id', 'h1'),
+      ('protected_species_event', 'operation_id', 'h1'),
+      ('transshipment_item', 'transshipment_id', 'x1'),
+    ]) {
+      await db.customStatement(
+        'INSERT INTO $table (id, trip_id, $column) '
+        "VALUES ('gia', 'zzz', '$target')",
+      );
+      expect(await verify(), broken(0, BreakReason.currentRow), reason: table);
+      await db.customStatement("DELETE FROM $table WHERE id = 'gia'");
+    }
+    await db.customStatement(
+      "INSERT INTO trip (id, trip_id) VALUES ('t9', 'zzz')",
+    );
+    expect(await verifier.verify('t9'), isA<ChainBroken>());
+  });
+
+  test('một file không đọc được không che file khác bị mất', () async {
+    final sha = await files.put(utf8.encode('một'));
+    final gone = await files.put(utf8.encode('hai'));
+    for (final (id, photo) in [('n1', sha), ('n2', gone)]) {
+      await writer.append(
+        Change(
+          type: EntityType.note,
+          entityId: id,
+          tripId: 't1',
+          patch: {
+            'photo_sha256s': jsonEncode([photo]),
+          },
+        ),
+        testMeta(),
+      );
+    }
+    await File(p.join(dir.path, gone)).delete();
+    final flaky = ChainVerifier(db, keys, _UnreadableStore(files, sha));
+
+    expect(await flaky.verify('t1'), broken(2, BreakReason.file));
+  });
+
+  test(
+    'put cùng nội dung song song không lỗi và không để lại file tạm',
+    () async {
+      final bytes = List.filled(100000, 7);
+
+      final names = await Future.wait([
+        for (var i = 0; i < 20; i++) files.put(bytes),
+      ]);
+
+      expect(names.toSet(), hasLength(1));
+      expect(dir.listSync(), hasLength(1));
+      expect(await files.read(names.first), bytes);
+    },
+  );
+
   test('chuyến khác bị sửa không ảnh hưởng chuyến này', () async {
     await writeHauls(2);
     await writer.append(haul({}, id: 'o1', tripId: 't2'), testMeta());
@@ -343,4 +433,20 @@ void main() {
     expect(await verify(), isA<ChainOk>());
     expect(await verifier.verify('t2'), isA<ChainBroken>());
   });
+}
+
+class _UnreadableStore implements FileStore {
+  _UnreadableStore(this._inner, this._broken);
+
+  final FileStore _inner;
+  final String _broken;
+
+  @override
+  Future<String> put(List<int> bytes) => _inner.put(bytes);
+
+  @override
+  Future<List<int>?> read(String sha256) async {
+    if (sha256 == _broken) throw const FileSystemException('đĩa lỗi');
+    return _inner.read(sha256);
+  }
 }
