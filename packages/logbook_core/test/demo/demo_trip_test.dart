@@ -184,18 +184,63 @@ void main() {
     expect(await verify(db, trip), isA<ChainOk>());
   });
 
-  test('sinh hai chuyến demo vào cùng database không đụng id', () async {
-    final (db, first) = await generate();
+  test('database đã có dữ liệu thì từ chối, không đụng gì', () async {
+    for (final sql in [
+      "INSERT INTO trip (id, trip_id) VALUES ('t1', 't1')",
+      'INSERT INTO pending_write (batch_id, trip_id, change_json, meta_json, '
+          "created_at_ms) VALUES (1, 't1', '{}', '{}', 0)",
+      "INSERT INTO vessel (id) VALUES ('that')",
+      "INSERT INTO person (id) VALUES ('that')",
+    ]) {
+      final db = LogbookDatabase.memory();
+      addTearDown(db.close);
+      await db.customStatement(sql);
 
-    final second = await generateDemoTrip(
-      db,
-      keys: keys,
-      files: DirectoryFileStore(dir),
-      startMs: start + 30 * day,
+      await expectLater(
+        generateDemoTrip(
+          db,
+          keys: keys,
+          files: DirectoryFileStore(dir),
+          startMs: start,
+        ),
+        throwsStateError,
+        reason: sql,
+      );
+      expect(await rows(db, 'SELECT * FROM ledger'), isEmpty, reason: sql);
+    }
+  });
+
+  test(
+    'sinh lại vào chính database demo → từ chối, chuỗi cũ còn nguyên',
+    () async {
+      final (db, trip) = await generate();
+
+      await expectLater(
+        generateDemoTrip(
+          db,
+          keys: keys,
+          files: DirectoryFileStore(dir),
+          startMs: start + 30 * day,
+        ),
+        throwsStateError,
+      );
+      expect(await rows(db, 'SELECT * FROM pending_write'), isEmpty);
+      expect(await verify(db, trip), isA<ChainOk>());
+    },
+  );
+
+  test('tamperDemo từ chối chuyến thật đi trên tàu demo', () async {
+    final (db, _) = await generate();
+    await db.customStatement(
+      'INSERT INTO trip (id, trip_id, vessel_id) '
+      "VALUES ('0192-that', '0192-that', 'demo-vessel')",
     );
 
-    expect(second, isNot(first));
-    expect(await verify(db, second), isA<ChainOk>());
-    expect(await verify(db, first), isA<ChainOk>());
+    await expectLater(
+      tamperDemo(db, '0192-that'),
+      throwsA(
+        isA<StateError>().having((e) => e.message, 'message', contains('demo')),
+      ),
+    );
   });
 }

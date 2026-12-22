@@ -24,7 +24,8 @@ Future<void> main(List<String> args) async {
           '--days',
           '--skew',
         }.contains(args[i]) &&
-        i + 1 < args.length) {
+        i + 1 < args.length &&
+        !args[i + 1].startsWith('--')) {
       options[args[i]] = args[++i];
     } else {
       return _fail(_usage);
@@ -37,7 +38,7 @@ Future<void> main(List<String> args) async {
   if (out == null || seed == null || days == null || days < 1 || skew == null) {
     return _fail(_usage);
   }
-  if (File(out).existsSync()) {
+  if (FileSystemEntity.typeSync(out) != FileSystemEntityType.notFound) {
     return _fail('$out đã có; chọn tên khác hoặc xóa trước.');
   }
 

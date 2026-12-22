@@ -144,7 +144,8 @@ Bộ sinh nằm trong `logbook_core`, nhận seed, đồng hồ và bộ sinh ID
 - CLI trên PC: `dart run tool/seed_trip.dart --seed 42 --days 15 [--tamper] [--skew 30] --out demo.sqlite`
 - Trong app: nút "Thử chuyến demo" (có trong bản release cho người duyệt store); giả lập sửa ngầm chỉ có ở màn hình demo.
 
-Dữ liệu demo luôn mang nhãn DEMO và xóa được riêng.
+Dữ liệu demo luôn mang nhãn DEMO và xóa được riêng: app mở một database riêng (`demo.sqlite`, thư mục file riêng), xóa demo là
+xóa file. Lõi từ chối sinh demo vào database đã có dữ liệu.
 
 ## Phát hành: các lỗi hay dính
 

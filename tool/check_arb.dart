@@ -21,8 +21,9 @@ List<String> checkArb(Map<String, String> arbByLocale) {
     }
     final names = {
       for (final locale in messages.keys)
-        locale: (_placeholders(messages[locale]![key]!).toList()..sort())
-            .join(', '),
+        locale: (_placeholders(
+          messages[locale]![key]!,
+        ).toList()..sort()).join(', '),
     };
     if (names.values.toSet().length > 1) {
       errors.add('$key: placeholder lệch nhau $names');

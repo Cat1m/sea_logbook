@@ -54,6 +54,9 @@ class _DemoContext implements RecordContext {
 
 /// Sinh một chuyến biển giả, ghi qua đúng đường người dùng ghi. Cùng [seed] và
 /// [startMs] cho cùng một chuỗi hash. Trả tripId.
+///
+/// [db] phải trống: bộ sinh nối hàng đợi ngay, nên chung database với dữ liệu
+/// thật sẽ nối luôn mẻ thật đang chờ GPS, không gỡ lại được.
 Future<String> generateDemoTrip(
   LogbookDatabase db, {
   required ChainKeyStore keys,
@@ -63,6 +66,7 @@ Future<String> generateDemoTrip(
   int skewMinutes = 0,
   required int startMs,
 }) async {
+  await _requireEmpty(db);
   final random = Random(seed);
   final context = _DemoContext(startMs);
   var ids = 0;
@@ -174,7 +178,8 @@ Future<int> tamperDemo(LogbookDatabase db, String tripId) async {
   final trip = await (db.select(
     db.trip,
   )..where((t) => t.id.equals(tripId))).getSingleOrNull();
-  if (trip?.vesselId != _vesselId) {
+  // ID thật là UUID, còn hồ sơ tàu demo thì người dùng có thể đổi và dùng thật.
+  if (trip?.vesselId != _vesselId || !tripId.startsWith('demo-')) {
     throw StateError('chỉ sửa ngầm được chuyến demo');
   }
   final entries =
@@ -204,6 +209,23 @@ Future<int> tamperDemo(LogbookDatabase db, String tripId) async {
     await db.customStatement(trigger.read<String>('sql'));
   });
   return target.seq;
+}
+
+Future<void> _requireEmpty(LogbookDatabase db) async {
+  for (final table in const [
+    'ledger',
+    'pending_write',
+    'trip',
+    'vessel',
+    'person',
+  ]) {
+    final row = await db
+        .customSelect('SELECT EXISTS (SELECT 1 FROM $table) AS used')
+        .getSingle();
+    if (row.read<int>('used') == 1) {
+      throw StateError('demo cần database riêng, bảng $table đã có dữ liệu');
+    }
+  }
 }
 
 Future<void> _seedProfile(LogbookDatabase db) => db.transaction(() async {
