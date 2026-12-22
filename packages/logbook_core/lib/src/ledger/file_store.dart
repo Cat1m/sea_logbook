@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:math';
 
@@ -14,15 +15,22 @@ class DirectoryFileStore implements FileStore {
 
   final Directory _dir;
   final _random = Random();
+  final _pending = <String, Future<String>>{};
   static final _name = RegExp(r'^[0-9a-f]{64}$');
 
   @override
-  Future<String> put(List<int> bytes) async {
+  Future<String> put(List<int> bytes) {
     final name = sha256.convert(bytes).toString();
+    // Thân khối, không dùng mũi tên: trả về future vừa gỡ ra sẽ tự chờ chính nó.
+    return _pending[name] ??= _write(name, bytes).whenComplete(() {
+      unawaited(_pending.remove(name));
+    });
+  }
+
+  Future<String> _write(String name, List<int> bytes) async {
     if (await _holds(name)) return name;
     await _dir.create(recursive: true);
-    // Ghi file tạm rồi đổi tên: tắt ngang không để lại ảnh nửa chừng. Tên tạm
-    // riêng cho mỗi lần để hai lần lưu song song không ghi đè lên nhau.
+    // Ghi file tạm rồi đổi tên: tắt ngang không để lại ảnh nửa chừng.
     final temp = File(
       p.join(_dir.path, '$name.${_random.nextInt(1 << 32)}.tmp'),
     );
@@ -30,9 +38,9 @@ class DirectoryFileStore implements FileStore {
     try {
       await temp.rename(p.join(_dir.path, name));
     } on FileSystemException {
-      // Windows không cho đổi tên đè lên file đang mở; lần lưu kia đã xong.
-      if (!await _holds(name)) rethrow;
       await temp.delete();
+      // Một tiến trình khác có thể đã ghi xong cùng nội dung.
+      if (!await _holds(name)) rethrow;
     }
     return name;
   }
