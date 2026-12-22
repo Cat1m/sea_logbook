@@ -92,13 +92,13 @@ Kỹ thuật: **hàng đợi chờ bền** (`pending_write`, vào trước ra tr
 
 | | Android | iOS |
 |---|---|---|
-| Nguồn | Giờ của điểm GPS, ép dùng LocationManager thay fused provider | Giờ máy, `time_source = device` |
+| Nguồn | Giờ của điểm đọc thẳng từ `GPS_PROVIDER` qua platform channel | Giờ máy, `time_source = device` |
 | Lệch quá 5 phút | cờ `clock_skew` | không so được với vệ tinh |
 | Chỉnh giờ khi đang bật máy | cờ `clock_jump` | cờ `clock_jump` |
 
 - `clock_jump`: so mức thay đổi của giờ máy với đồng hồ đếm từ lúc khởi động (platform channel nhỏ). Máy khởi động lại thì đặt mốc mới.
-- **Chưa chắc:** chưa tìm được tài liệu xác nhận `geolocator` trả giờ vệ tinh trên Android. Mốc 0 đo trên máy thật; nếu sai thì
-  viết platform channel đọc thẳng `GPS_PROVIDER`.
+- Đã đo trên Pixel 7a (`docs/superpowers/spikes/2026-gio-gps.md`): `position.timestamp` của `geolocator` đi theo đồng hồ máy
+  vì plugin dùng fused provider trên Android 12+. Không có điểm từ `GPS_PROVIDER` thì để trống giờ GPS.
 - Vi phạm thứ tự thời gian: vẫn cho lưu, gắn cờ `time_order`.
 
 ## Chỗ lệch khác so với từ điển dữ liệu
