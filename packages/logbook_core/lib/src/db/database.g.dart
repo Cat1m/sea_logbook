@@ -7923,6 +7923,15 @@ class PendingWrite extends Table
     requiredDuringInsert: true,
     $customConstraints: 'NOT NULL',
   );
+  static const VerificationMeta _errorMeta = const VerificationMeta('error');
+  late final GeneratedColumn<String> error = GeneratedColumn<String>(
+    'error',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    $customConstraints: '',
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -7932,6 +7941,7 @@ class PendingWrite extends Table
     metaJson,
     positionSlot,
     createdAtMs,
+    error,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -8000,6 +8010,12 @@ class PendingWrite extends Table
     } else if (isInserting) {
       context.missing(_createdAtMsMeta);
     }
+    if (data.containsKey('error')) {
+      context.handle(
+        _errorMeta,
+        error.isAcceptableOrUnknown(data['error']!, _errorMeta),
+      );
+    }
     return context;
   }
 
@@ -8037,6 +8053,10 @@ class PendingWrite extends Table
         DriftSqlType.int,
         data['${effectivePrefix}created_at_ms'],
       )!,
+      error: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}error'],
+      ),
     );
   }
 
@@ -8058,6 +8078,7 @@ class PendingWriteData extends DataClass
   final String metaJson;
   final String? positionSlot;
   final int createdAtMs;
+  final String? error;
   const PendingWriteData({
     required this.id,
     required this.batchId,
@@ -8066,6 +8087,7 @@ class PendingWriteData extends DataClass
     required this.metaJson,
     this.positionSlot,
     required this.createdAtMs,
+    this.error,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -8079,6 +8101,9 @@ class PendingWriteData extends DataClass
       map['position_slot'] = Variable<String>(positionSlot);
     }
     map['created_at_ms'] = Variable<int>(createdAtMs);
+    if (!nullToAbsent || error != null) {
+      map['error'] = Variable<String>(error);
+    }
     return map;
   }
 
@@ -8093,6 +8118,9 @@ class PendingWriteData extends DataClass
           ? const Value.absent()
           : Value(positionSlot),
       createdAtMs: Value(createdAtMs),
+      error: error == null && nullToAbsent
+          ? const Value.absent()
+          : Value(error),
     );
   }
 
@@ -8109,6 +8137,7 @@ class PendingWriteData extends DataClass
       metaJson: serializer.fromJson<String>(json['meta_json']),
       positionSlot: serializer.fromJson<String?>(json['position_slot']),
       createdAtMs: serializer.fromJson<int>(json['created_at_ms']),
+      error: serializer.fromJson<String?>(json['error']),
     );
   }
   @override
@@ -8122,6 +8151,7 @@ class PendingWriteData extends DataClass
       'meta_json': serializer.toJson<String>(metaJson),
       'position_slot': serializer.toJson<String?>(positionSlot),
       'created_at_ms': serializer.toJson<int>(createdAtMs),
+      'error': serializer.toJson<String?>(error),
     };
   }
 
@@ -8133,6 +8163,7 @@ class PendingWriteData extends DataClass
     String? metaJson,
     Value<String?> positionSlot = const Value.absent(),
     int? createdAtMs,
+    Value<String?> error = const Value.absent(),
   }) => PendingWriteData(
     id: id ?? this.id,
     batchId: batchId ?? this.batchId,
@@ -8141,6 +8172,7 @@ class PendingWriteData extends DataClass
     metaJson: metaJson ?? this.metaJson,
     positionSlot: positionSlot.present ? positionSlot.value : this.positionSlot,
     createdAtMs: createdAtMs ?? this.createdAtMs,
+    error: error.present ? error.value : this.error,
   );
   PendingWriteData copyWithCompanion(PendingWriteCompanion data) {
     return PendingWriteData(
@@ -8157,6 +8189,7 @@ class PendingWriteData extends DataClass
       createdAtMs: data.createdAtMs.present
           ? data.createdAtMs.value
           : this.createdAtMs,
+      error: data.error.present ? data.error.value : this.error,
     );
   }
 
@@ -8169,7 +8202,8 @@ class PendingWriteData extends DataClass
           ..write('changeJson: $changeJson, ')
           ..write('metaJson: $metaJson, ')
           ..write('positionSlot: $positionSlot, ')
-          ..write('createdAtMs: $createdAtMs')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('error: $error')
           ..write(')'))
         .toString();
   }
@@ -8183,6 +8217,7 @@ class PendingWriteData extends DataClass
     metaJson,
     positionSlot,
     createdAtMs,
+    error,
   );
   @override
   bool operator ==(Object other) =>
@@ -8194,7 +8229,8 @@ class PendingWriteData extends DataClass
           other.changeJson == this.changeJson &&
           other.metaJson == this.metaJson &&
           other.positionSlot == this.positionSlot &&
-          other.createdAtMs == this.createdAtMs);
+          other.createdAtMs == this.createdAtMs &&
+          other.error == this.error);
 }
 
 class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
@@ -8205,6 +8241,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
   final Value<String> metaJson;
   final Value<String?> positionSlot;
   final Value<int> createdAtMs;
+  final Value<String?> error;
   const PendingWriteCompanion({
     this.id = const Value.absent(),
     this.batchId = const Value.absent(),
@@ -8213,6 +8250,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
     this.metaJson = const Value.absent(),
     this.positionSlot = const Value.absent(),
     this.createdAtMs = const Value.absent(),
+    this.error = const Value.absent(),
   });
   PendingWriteCompanion.insert({
     this.id = const Value.absent(),
@@ -8222,6 +8260,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
     required String metaJson,
     this.positionSlot = const Value.absent(),
     required int createdAtMs,
+    this.error = const Value.absent(),
   }) : batchId = Value(batchId),
        tripId = Value(tripId),
        changeJson = Value(changeJson),
@@ -8235,6 +8274,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
     Expression<String>? metaJson,
     Expression<String>? positionSlot,
     Expression<int>? createdAtMs,
+    Expression<String>? error,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -8244,6 +8284,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
       if (metaJson != null) 'meta_json': metaJson,
       if (positionSlot != null) 'position_slot': positionSlot,
       if (createdAtMs != null) 'created_at_ms': createdAtMs,
+      if (error != null) 'error': error,
     });
   }
 
@@ -8255,6 +8296,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
     Value<String>? metaJson,
     Value<String?>? positionSlot,
     Value<int>? createdAtMs,
+    Value<String?>? error,
   }) {
     return PendingWriteCompanion(
       id: id ?? this.id,
@@ -8264,6 +8306,7 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
       metaJson: metaJson ?? this.metaJson,
       positionSlot: positionSlot ?? this.positionSlot,
       createdAtMs: createdAtMs ?? this.createdAtMs,
+      error: error ?? this.error,
     );
   }
 
@@ -8291,6 +8334,9 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
     if (createdAtMs.present) {
       map['created_at_ms'] = Variable<int>(createdAtMs.value);
     }
+    if (error.present) {
+      map['error'] = Variable<String>(error.value);
+    }
     return map;
   }
 
@@ -8303,7 +8349,8 @@ class PendingWriteCompanion extends UpdateCompanion<PendingWriteData> {
           ..write('changeJson: $changeJson, ')
           ..write('metaJson: $metaJson, ')
           ..write('positionSlot: $positionSlot, ')
-          ..write('createdAtMs: $createdAtMs')
+          ..write('createdAtMs: $createdAtMs, ')
+          ..write('error: $error')
           ..write(')'))
         .toString();
   }
@@ -12147,6 +12194,7 @@ typedef $PendingWriteCreateCompanionBuilder = PendingWriteCompanion Function({
   required String metaJson,
   Value<String?> positionSlot,
   required int createdAtMs,
+  Value<String?> error,
 });
 typedef $PendingWriteUpdateCompanionBuilder = PendingWriteCompanion Function({
   Value<int> id,
@@ -12156,6 +12204,7 @@ typedef $PendingWriteUpdateCompanionBuilder = PendingWriteCompanion Function({
   Value<String> metaJson,
   Value<String?> positionSlot,
   Value<int> createdAtMs,
+  Value<String?> error,
 });
 
 class $PendingWriteFilterComposer
@@ -12199,6 +12248,11 @@ class $PendingWriteFilterComposer
 
   ColumnFilters<int> get createdAtMs => $composableBuilder(
     column: $table.createdAtMs,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get error => $composableBuilder(
+    column: $table.error,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -12246,6 +12300,11 @@ class $PendingWriteOrderingComposer
     column: $table.createdAtMs,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get error => $composableBuilder(
+    column: $table.error,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $PendingWriteAnnotationComposer
@@ -12283,6 +12342,9 @@ class $PendingWriteAnnotationComposer
     column: $table.createdAtMs,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get error =>
+      $composableBuilder(column: $table.error, builder: (column) => column);
 }
 
 class $PendingWriteTableManager
@@ -12323,6 +12385,7 @@ class $PendingWriteTableManager
                 Value<String> metaJson = const Value.absent(),
                 Value<String?> positionSlot = const Value.absent(),
                 Value<int> createdAtMs = const Value.absent(),
+                Value<String?> error = const Value.absent(),
               }) => PendingWriteCompanion(
                 id: id,
                 batchId: batchId,
@@ -12331,6 +12394,7 @@ class $PendingWriteTableManager
                 metaJson: metaJson,
                 positionSlot: positionSlot,
                 createdAtMs: createdAtMs,
+                error: error,
               ),
           createCompanionCallback:
               ({
@@ -12341,6 +12405,7 @@ class $PendingWriteTableManager
                 required String metaJson,
                 Value<String?> positionSlot = const Value.absent(),
                 required int createdAtMs,
+                Value<String?> error = const Value.absent(),
               }) => PendingWriteCompanion.insert(
                 id: id,
                 batchId: batchId,
@@ -12349,6 +12414,7 @@ class $PendingWriteTableManager
                 metaJson: metaJson,
                 positionSlot: positionSlot,
                 createdAtMs: createdAtMs,
+                error: error,
               ),
           withReferenceMapper: (p0) => p0
               .map(

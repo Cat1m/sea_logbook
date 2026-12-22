@@ -175,5 +175,6 @@ CREATE TABLE pending_write (
   change_json TEXT NOT NULL,
   meta_json TEXT NOT NULL,
   position_slot TEXT,
-  created_at_ms INTEGER NOT NULL
+  created_at_ms INTEGER NOT NULL,
+  error TEXT
 );

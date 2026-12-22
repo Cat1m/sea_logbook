@@ -20,13 +20,22 @@ class LedgerWriter {
 
   Future<LedgerEntry> append(Change change, Meta meta) async {
     // Gọi ngoài transaction: kho khóa của máy có thể chậm và không nên giữ khóa DB.
-    final key = await _loadKey();
-    return _db.transaction(() => _append(change, meta, key));
+    return appendWithKey(change, meta, await loadKey());
   }
 
-  Future<List<int>?> _loadKey() async {
+  /// Cho nơi đã mở transaction: lấy [key] bằng [loadKey] trước khi mở.
+  Future<LedgerEntry> appendWithKey(Change change, Meta meta, List<int>? key) =>
+      _db.transaction(() => _append(change, meta, key));
+
+  /// Ném `ArgumentError` nếu [change] sẽ không nối được.
+  Future<void> validate(Change change) async {
+    _checkPatch(change, _table(change.type).$columns);
+    await _checkOwnTrip(change);
+  }
+
+  Future<List<int>?> loadKey() async {
     try {
-      return await _keys.loadOrCreate();
+      return await _keys.loadOrCreate().timeout(const Duration(seconds: 3));
     } catch (_) {
       // Không được để mất một lần Lưu; kiểm chuỗi sẽ báo "không xác minh được".
       return null;

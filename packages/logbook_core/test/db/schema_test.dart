@@ -39,7 +39,8 @@ const expectedColumns = {
       'is_deleted body prev_hash record_hash',
   'chain_head': 'trip_id key_id seq hash mac',
   'pending_write':
-      'id batch_id trip_id change_json meta_json position_slot created_at_ms',
+      'id batch_id trip_id change_json meta_json position_slot created_at_ms '
+      'error',
 };
 
 final appendOnly = throwsA(
