@@ -336,6 +336,27 @@ void main() {
     expect((await hauls()).single['sequence_no'], 1);
   });
 
+  test('chuỗi mở đầu bằng hai BOM không bị coi là bảng lệch', () async {
+    await writer.append(haul({'notes': '\ufeff\ufeffa'}), testMeta());
+    final next = await writer.append(haul({'sequence_no': 2}), testMeta());
+
+    expect(flagsOf(next), isEmpty);
+  });
+
+  test('body cũ bị sửa thành số thực vẫn lưu được bản mới', () async {
+    await writer.append(haul({'sequence_no': 1}), testMeta());
+    await tamper(
+      db,
+      "UPDATE ledger SET body = replace(body, '\"sequence_no\":1', "
+      "'\"sequence_no\":1.5') WHERE seq = 1",
+    );
+
+    final next = await writer.append(haul({'notes': 'x'}), testMeta());
+
+    expect((await hauls()).single['sequence_no'], 1);
+    expect(next.seq, 2);
+  });
+
   test('một id không được chuyển sang chuyến khác', () async {
     await writer.append(haul({}), testMeta());
 

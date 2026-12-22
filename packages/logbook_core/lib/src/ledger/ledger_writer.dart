@@ -147,7 +147,11 @@ class LedgerWriter {
     if (entry == null) return null;
     try {
       final body = jsonDecode(entry.body) as Map;
-      return (body['record'] as Map).cast<String, Object?>();
+      final record = (body['record'] as Map).cast<String, Object?>();
+      final usable = record.values.every(
+        (v) => v == null || v is int || v is String,
+      );
+      return usable ? record : null;
     } on FormatException {
       return null;
     } on TypeError {
@@ -263,17 +267,20 @@ class LedgerWriter {
         );
   }
 
-  /// SQLite đổi surrogate lẻ thành U+FFFD; đổi trước để bảng khớp với `body`.
+  /// SQLite đổi surrogate lẻ thành U+FFFD và bỏ BOM đầu chuỗi; làm trước để
+  /// bảng khớp với `body`.
   Map<String, Object?> _clean(Map<String, Object?> map) => {
     for (final MapEntry(:key, :value) in map.entries)
       key: switch (value) {
-        String() => utf8.decode(utf8.encode(value)),
+        String() => _cleanText(value),
         List() => [
-          for (final item in value)
-            item is String ? utf8.decode(utf8.encode(item)) : item,
+          for (final item in value) item is String ? _cleanText(item) : item,
         ],
         Map() => _clean(value.cast<String, Object?>()),
         _ => value,
       },
   };
+
+  String _cleanText(String text) =>
+      utf8.decode(utf8.encode(text.replaceFirst(RegExp('^\uFEFF+'), '')));
 }
