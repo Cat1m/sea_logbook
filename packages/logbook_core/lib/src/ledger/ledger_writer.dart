@@ -8,6 +8,9 @@ import 'package:logbook_core/src/ledger/chain_key_store.dart';
 import 'package:logbook_core/src/ledger/entry.dart';
 import 'package:logbook_core/src/ledger/hash_chain.dart';
 
+/// Cờ trong `meta`: bảng hiện tại đã lệch sổ cái ngay trước lần ghi này.
+const projectionMismatch = 'projection_mismatch';
+
 class LedgerWriter {
   LedgerWriter(this._db, this._keys, this._newId);
 
@@ -33,7 +36,7 @@ class LedgerWriter {
   Future<LedgerEntry> _append(Change change, Meta meta, List<int>? key) async {
     final table = _table(change.type);
     final columns = [for (final column in table.$columns) column.name];
-    final patch = _checkPatch(change, columns);
+    final patch = _checkPatch(change, table.$columns);
 
     final previous =
         await (_db.select(_db.ledger)
@@ -53,12 +56,26 @@ class LedgerWriter {
               ..limit(1))
             .getSingleOrNull();
 
-    final base = change.type.hasCurrentTable
-        ? await _currentRow(table, change.entityId)
-        : previousVersion == null
-        ? null
-        : ((jsonDecode(previousVersion.body) as Map)['record'] as Map)
-              .cast<String, Object?>();
+    await _checkOwnTrip(change);
+
+    // Dựng từ sổ cái, không từ bảng: lấy từ bảng thì một lần sửa thẳng file sẽ
+    // được hợp thức hóa ở lần lưu kế tiếp.
+    var base = _recordOf(previousVersion);
+    var mismatch = false;
+    if (change.type.hasCurrentTable) {
+      final row = await _currentRow(table, change.entityId);
+      if (previousVersion != null && base == null) {
+        base = row;
+      } else {
+        final expected = previousVersion?.isDeleted == 1 ? null : base;
+        mismatch = !_sameRow(row, expected);
+        base = expected;
+      }
+    }
+    final metaJson = meta.toJson();
+    if (mismatch) {
+      metaJson['flags'] = [...meta.flags, projectionMismatch];
+    }
     final record = <String, Object?>{
       for (final column in columns) column: base?[column],
       ...patch,
@@ -80,7 +97,7 @@ class LedgerWriter {
       'supersedes_id': previousVersion?.entryId,
       'is_deleted': change.delete,
       'record': record,
-      'meta': _clean(meta.toJson()),
+      'meta': _clean(metaJson),
     });
     final entry = LedgerEntry(
       entryId: entryId,
@@ -104,21 +121,72 @@ class LedgerWriter {
     return entry;
   }
 
+  Future<void> _checkOwnTrip(Change change) async {
+    if (!change.type.hasCurrentTable) return;
+    final elsewhere =
+        await (_db.select(_db.ledger)
+              ..where(
+                (l) =>
+                    l.entityType.equals(change.type.wire) &
+                    l.entityId.equals(change.entityId) &
+                    l.tripId.equals(change.tripId).not(),
+              )
+              ..limit(1))
+            .getSingleOrNull();
+    if (elsewhere != null) {
+      throw ArgumentError.value(
+        change.entityId,
+        'entityId',
+        'thuộc chuyến khác',
+      );
+    }
+  }
+
+  /// Null khi chưa có mục nào hoặc `body` đã hỏng; hỏng thì vẫn phải lưu được.
+  Map<String, Object?>? _recordOf(LedgerEntry? entry) {
+    if (entry == null) return null;
+    try {
+      final body = jsonDecode(entry.body) as Map;
+      return (body['record'] as Map).cast<String, Object?>();
+    } on FormatException {
+      return null;
+    } on TypeError {
+      return null;
+    }
+  }
+
+  bool _sameRow(Map<String, Object?>? row, Map<String, Object?>? record) {
+    if (row == null || record == null) return row == null && record == null;
+    // Cột thêm sau này không có trong body cũ: null ở cả hai phía, không tính lệch.
+    return row.keys.every((column) => row[column] == record[column]);
+  }
+
   TableInfo<Table, Object?> _table(EntityType type) =>
       _db.allTables.firstWhere((t) => t.actualTableName == type.table);
 
-  Map<String, Object?> _checkPatch(Change change, List<String> columns) {
+  Map<String, Object?> _checkPatch(
+    Change change,
+    List<GeneratedColumn<Object>> columns,
+  ) {
+    if (change.type == EntityType.trip && change.entityId != change.tripId) {
+      throw ArgumentError.value(change.entityId, 'entityId', 'phải là tripId');
+    }
     for (final MapEntry(:key, :value) in change.patch.entries) {
       final fixed = key == 'id'
           ? change.entityId
           : key == 'trip_id'
           ? change.tripId
           : null;
-      if (!columns.contains(key)) {
+      final column = columns.where((c) => c.name == key).firstOrNull;
+      if (column == null) {
         throw ArgumentError.value(key, 'patch', 'cột không tồn tại');
       }
-      if (value != null && value is! int && value is! String) {
-        throw ArgumentError.value(value, key, 'chỉ nhận int, String, null');
+      // SQLite tự đổi '5' thành 5, khiến bảng lệch body và bị báo can thiệp oan.
+      final fits = column.type == DriftSqlType.int
+          ? value is int
+          : value is String;
+      if (value != null && !fits) {
+        throw ArgumentError.value(value, key, 'sai kiểu cột');
       }
       if (fixed != null && value != fixed) {
         throw ArgumentError.value(value, key, 'không được đổi');

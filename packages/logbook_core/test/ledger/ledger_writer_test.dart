@@ -253,6 +253,111 @@ void main() {
     expect(all.map((h) => h['seq']), containsAll(<int>[1, 2]));
   });
 
+  test('giá trị sai kiểu cột → ArgumentError và không ghi gì', () async {
+    for (final patch in <Map<String, Object?>>[
+      {'sequence_no': '5'},
+      {'set_time_ms': '1.5'},
+      {'notes': 7},
+    ]) {
+      await expectLater(
+        writer.append(haul(patch), testMeta()),
+        throwsArgumentError,
+        reason: '$patch',
+      );
+    }
+    expect(await ledger(), isEmpty);
+  });
+
+  List<Object?> flagsOf(LedgerEntry entry) =>
+      ((jsonDecode(entry.body) as Map)['meta'] as Map)['flags'] as List;
+
+  test(
+    'sửa thẳng bảng hiện tại không được hợp thức hóa ở lần sửa sau',
+    () async {
+      await writer.append(haul({'set_time_ms': 5}), testMeta());
+      await db.customStatement(
+        'UPDATE fishing_operation SET set_time_ms = 999',
+      );
+
+      final next = await writer.append(haul({'notes': 'x'}), testMeta());
+
+      final record = (jsonDecode(next.body) as Map)['record'] as Map;
+      expect(record['set_time_ms'], 5);
+      expect((await hauls()).single['set_time_ms'], 5);
+      expect(flagsOf(next), contains('projection_mismatch'));
+    },
+  );
+
+  test(
+    'xóa thẳng dòng hiện tại: lần sửa sau giữ đủ dữ liệu và có cờ',
+    () async {
+      await writer.append(haul({'set_time_ms': 5}), testMeta());
+      await db.customStatement("DELETE FROM fishing_operation WHERE id = 'h1'");
+
+      final next = await writer.append(haul({'notes': 'x'}), testMeta());
+
+      expect((await hauls()).single['set_time_ms'], 5);
+      expect(flagsOf(next), contains('projection_mismatch'));
+    },
+  );
+
+  test('dòng giả chèn thẳng vào bảng không thành dữ liệu thật', () async {
+    await db.customStatement(
+      'INSERT INTO fishing_operation (id, trip_id, set_time_ms) '
+      "VALUES ('h1', 't1', 999)",
+    );
+
+    final entry = await writer.append(haul({'notes': 'x'}), testMeta());
+
+    expect((await hauls()).single['set_time_ms'], isNull);
+    expect(flagsOf(entry), contains('projection_mismatch'));
+  });
+
+  test('ghi bình thường, kể cả sau khi xóa, không gắn cờ lệch', () async {
+    final entries = [
+      await writer.append(haul({'sequence_no': 1}), testMeta()),
+      await writer.append(haul({'notes': 'a'}), testMeta()),
+      await writer.append(haul({}, delete: true), testMeta()),
+      await writer.append(haul({'notes': 'b'}), testMeta()),
+    ];
+
+    for (final entry in entries) {
+      expect(flagsOf(entry), isEmpty, reason: 'seq ${entry.seq}');
+    }
+  });
+
+  test('body cũ hỏng vẫn lưu được bản mới', () async {
+    await writer.append(haul({'sequence_no': 1}), testMeta());
+    await tamper(db, "UPDATE ledger SET body = 'xx{' WHERE seq = 1");
+
+    final next = await writer.append(haul({'notes': 'x'}), testMeta());
+
+    expect(next.seq, 2);
+    expect((await hauls()).single['sequence_no'], 1);
+  });
+
+  test('một id không được chuyển sang chuyến khác', () async {
+    await writer.append(haul({}), testMeta());
+
+    await expectLater(
+      writer.append(haul({}, tripId: 't2'), testMeta()),
+      throwsArgumentError,
+    );
+    await expectLater(
+      writer.append(
+        const Change(
+          type: EntityType.trip,
+          entityId: 'a',
+          tripId: 'b',
+          patch: {},
+        ),
+        testMeta(),
+      ),
+      throwsArgumentError,
+    );
+    expect((await hauls()).single['trip_id'], 't1');
+  });
+
   test('Meta đi qua JSON không mất gì', () {
     final meta = testMeta(
       gpsMs: 5,
