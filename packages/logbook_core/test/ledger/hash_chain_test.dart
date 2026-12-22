@@ -33,4 +33,18 @@ void main() {
     expect(headMac(key, 't1', 1, 'i'), isNot(mac));
     expect(headMac(utf8.encode('khac'), 't1', 1, 'h'), isNot(mac));
   });
+
+  // Vector cố định: đổi cách mã hóa thì sổ cái cũ sẽ bị báo can thiệp oan.
+  test('chữ Việt, emoji, ký tự điều khiển ra đúng byte qua mọi phiên bản', () {
+    final body = canonicalJson({
+      'B': 1,
+      '_': 2,
+      'a': 'Cá thu Đà Nẵng 🐟\u0001',
+    });
+    expect(body, r'{"B":1,"_":2,"a":"Cá thu Đà Nẵng 🐟\u0001"}');
+    expect(
+      recordHash(chainSeed('t1'), body),
+      '2352a1a93dbdb65fb6bbcb941510cc34af9f1c252dd59d604befcded7157db2c',
+    );
+  });
 }
