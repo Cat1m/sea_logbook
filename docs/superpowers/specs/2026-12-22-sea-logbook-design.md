@@ -2,7 +2,7 @@
 
 ## Context
 
-- **Nguồn:** `D:\Downloads\Spec App nhật ký khai thác offline (E-logbook).pdf` (23 trang, 21/12/2026).
+- **Nguồn:** "Spec App nhật ký khai thác offline (E-logbook)" (không nằm trong repo) (23 trang, 21/12/2026).
 - **Mục đích:** side project cho CV, phát hành thật trên Google Play và App Store.
 - **Vấn đề app giải:** thuyền trưởng ghi nhật ký giữa biển 10–20 ngày không mạng; dữ liệu phải bền và sửa ngầm phải lộ ra.
 - **Không phải:** app nhà nước, không nộp hồ sơ thay eCDT.
@@ -50,7 +50,7 @@ sea_logbook/                 (pub workspace)
 - State: Cubit + get_it/injectable + go_router, như repo tham khảo. Cubit chỉ biết interface repository.
 - Repository trả kết quả bằng sealed class của Dart 3, không kéo `dartz` sang.
 
-**Lấy từ `D:\my_project\flutter\flutter_clean_arch_demo`:** `tool/check_layers.dart`, `tool/layer_rules.dart`, `tool/hooks/`,
+**Lấy từ `flutter_clean_arch_demo`:** `tool/check_layers.dart`, `tool/layer_rules.dart`, `tool/hooks/`,
 `.claude/settings.json`, `analysis_options.yaml`, `.github/workflows/ci.yaml` (bỏ phần Rust), `core/logging`, `core/ui/theme`,
 `core/navigation`, font Roboto, cách ký release trong `android/app/build.gradle.kts`.
 **Không lấy:** `core/network`, `core/auth`, Error Bus, Rust, Firebase, Syncfusion.
@@ -197,7 +197,7 @@ Mỗi phần viết test trước, thấy fail đúng lý do rồi mới viết 
 
 ## Sau khi duyệt
 
-1. Tạo `D:\my_project\flutter\sea_logbook`, `git init`, lưu tài liệu này vào `docs/superpowers/specs/2026-12-22-sea-logbook-design.md`.
+1. Tạo `sea_logbook`, `git init`, lưu tài liệu này vào `docs/superpowers/specs/2026-12-22-sea-logbook-design.md`.
 2. Dùng skill `superpowers:writing-plans` viết kế hoạch chi tiết cho mốc 0–2; các mốc sau viết khi tới, dựa trên kết quả spike.
 3. Tạo repo GitHub và `.agent_chien/`: hỏi bạn trước.
 

@@ -8,13 +8,13 @@
 
 **Tech Stack:** Flutter 3.47.8 / Dart 3.13.7, drift + sqlite3, crypto, uuid, flutter_bloc, get_it + injectable, go_router, intl/ARB.
 
-**Spec:** `docs/superpowers/specs/2026-12-22-sea-logbook-design.md` (thiết kế đã duyệt). Spec gốc: `D:\Downloads\Spec App nhật ký khai thác offline (E-logbook).pdf`.
+**Spec:** `docs/superpowers/specs/2026-12-22-sea-logbook-design.md` (thiết kế đã duyệt). Spec gốc: "Spec App nhật ký khai thác offline (E-logbook)" (không nằm trong repo).
 
-**Project tham khảo:** `D:\my_project\flutter\flutter_clean_arch_demo` (dưới đây gọi là `REF`, chỉ đọc).
+**Project tham khảo:** `flutter_clean_arch_demo` (dưới đây gọi là `REF`, chỉ đọc).
 
 ## Global Constraints
 
-- Thư mục `D:\my_project\flutter\sea_logbook`; package `sea_logbook`; application ID / bundle ID `io.github.cat1m.sealogbook`.
+- Thư mục `sea_logbook`; package `sea_logbook`; application ID / bundle ID `io.github.cat1m.sealogbook`.
 - Tên hiển thị: "Nhật ký biển" (vi), "Sea Logbook" (en).
 - `packages/logbook_core` không import `package:flutter`.
 - Tầng trong `lib/src`: `app/ → features/ → kits/ → core/`.
