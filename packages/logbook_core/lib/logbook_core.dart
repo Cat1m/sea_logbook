@@ -1,4 +1,5 @@
 export 'src/db/database.dart';
+export 'src/demo/demo_trip.dart';
 export 'src/ledger/canonical_json.dart';
 export 'src/ledger/chain_key_store.dart';
 export 'src/ledger/chain_verifier.dart';
