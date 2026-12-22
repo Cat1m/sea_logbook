@@ -220,6 +220,9 @@ void main() {
         'photo_sha256s': jsonEncode([missing]),
       }),
       () => service.recordProtected(trip, {'photo_sha256s': 'xx{'}),
+      () => service.recordTransshipment(trip, {
+        'receiver_signature_sha256': missing,
+      }, []),
     ]) {
       await expectLater(write(), throwsArgumentError);
     }

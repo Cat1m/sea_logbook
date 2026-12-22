@@ -289,28 +289,33 @@ class LogbookService {
     String tripId,
     LogRecord fields,
     List<({String speciesCode, int weightG})> items,
-  ) => _write(() async {
-    final (_, reason) = await _openTrip(tripId);
-    if (reason != null) return Rejected(reason);
-    final id = _newId();
-    final pendingId = await _queue.enqueueBatch(
-      [
-        _change(EntityType.transshipment, id, tripId, {
-          'occurred_at_ms': _context.nowMs(),
-          ...fields,
-        }),
-        for (final item in items)
-          _change(EntityType.transshipmentItem, _newId(), tripId, {
-            'transshipment_id': id,
-            'species_code': item.speciesCode,
-            'weight_g': item.weightG,
+  ) async {
+    if (fields['receiver_signature_sha256'] case final signature?) {
+      await _checkFile(signature, 'receiver_signature_sha256');
+    }
+    return _write(() async {
+      final (_, reason) = await _openTrip(tripId);
+      if (reason != null) return Rejected(reason);
+      final id = _newId();
+      final pendingId = await _queue.enqueueBatch(
+        [
+          _change(EntityType.transshipment, id, tripId, {
+            'occurred_at_ms': _context.nowMs(),
+            ...fields,
           }),
-      ],
-      _meta(),
-      slot: fields['lat_e6'] == null ? PositionSlot.point : null,
-    );
-    return Queued(pendingId, id);
-  });
+          for (final item in items)
+            _change(EntityType.transshipmentItem, _newId(), tripId, {
+              'transshipment_id': id,
+              'species_code': item.speciesCode,
+              'weight_g': item.weightG,
+            }),
+        ],
+        _meta(),
+        slot: fields['lat_e6'] == null ? PositionSlot.point : null,
+      );
+      return Queued(pendingId, id);
+    });
+  }
 
   Future<WriteResult> arrive(
     String tripId, {
@@ -481,9 +486,13 @@ class LogbookService {
     }
     if (decoded is! List) throw ArgumentError.value(list, 'photo_sha256s');
     for (final sha in decoded) {
-      if (sha is! String || await _files.read(sha) == null) {
-        throw ArgumentError.value(sha, 'photo_sha256s', 'chưa có file');
-      }
+      await _checkFile(sha, 'photo_sha256s');
+    }
+  }
+
+  Future<void> _checkFile(Object? sha, String column) async {
+    if (sha is! String || await _files.read(sha) == null) {
+      throw ArgumentError.value(sha, column, 'chưa có file');
     }
   }
 
