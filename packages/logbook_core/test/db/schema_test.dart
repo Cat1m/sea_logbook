@@ -53,18 +53,15 @@ void main() {
   tearDown(() => db.close());
 
   Future<void> insertEntry(String id, int seq) => db.customStatement(
-        'INSERT INTO ledger VALUES '
-        "('$id','t1',$seq,'trip','t1',1,NULL,0,'{}','p','h')",
-      );
+    'INSERT INTO ledger VALUES '
+    "('$id','t1',$seq,'trip','t1',1,NULL,0,'{}','p','h')",
+  );
 
   test('đúng danh sách bảng và cột', () {
-    expect(
-      {
-        for (final table in db.allTables)
-          table.actualTableName: table.$columns.map((c) => c.name).toSet(),
-      },
-      expectedColumns.map((k, v) => MapEntry(k, v.split(' ').toSet())),
-    );
+    expect({
+      for (final table in db.allTables)
+        table.actualTableName: table.$columns.map((c) => c.name).toSet(),
+    }, expectedColumns.map((k, v) => MapEntry(k, v.split(' ').toSet())));
   });
 
   test('không bảng nào có cột số thực', () {

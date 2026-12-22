@@ -19,11 +19,11 @@ class LogbookDatabase extends _$LogbookDatabase {
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
-        beforeOpen: (_) async {
-          await customStatement('PRAGMA journal_mode = WAL');
-          await customStatement('PRAGMA synchronous = FULL');
-          // Không bật thì INSERT OR REPLACE xóa dòng cũ mà trigger xóa không chạy.
-          await customStatement('PRAGMA recursive_triggers = ON');
-        },
-      );
+    beforeOpen: (_) async {
+      await customStatement('PRAGMA journal_mode = WAL');
+      await customStatement('PRAGMA synchronous = FULL');
+      // Không bật thì INSERT OR REPLACE xóa dòng cũ mà trigger xóa không chạy.
+      await customStatement('PRAGMA recursive_triggers = ON');
+    },
+  );
 }
