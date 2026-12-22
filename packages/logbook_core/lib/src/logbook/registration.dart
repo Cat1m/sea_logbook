@@ -8,13 +8,7 @@ final _registration = RegExp(r'^([A-Za-zĐđ]{1,4})-(\d{5})(?:-(TS|NTS))?$');
   return (province: match[1]!, number: match[2]!, suffix: match[3]);
 }
 
-enum LogbookKind {
-  /// Nhật ký khai thác.
-  kt,
-
-  /// Nhật ký thu mua, chuyển tải.
-  tm,
-}
+enum LogbookKind { kt, tm }
 
 String logbookCode({
   required String province,
