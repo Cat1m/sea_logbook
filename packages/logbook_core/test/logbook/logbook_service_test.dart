@@ -183,6 +183,50 @@ void main() {
     expect(results.whereType<Queued>(), hasLength(1));
   });
 
+  test('nối hàng đợi chen giữa không làm mất dòng đang chờ', () async {
+    final trip = await departed();
+
+    Future<void> flushAfter(int turns) async {
+      for (var i = 0; i < turns; i++) {
+        await null;
+      }
+      await queue.flushAll();
+    }
+
+    for (var turns = 0; turns < 60; turns++) {
+      await queue.flushAll();
+      await service.startHaul(trip);
+      final (_, again) = await (
+        flushAfter(turns),
+        service.startHaul(trip),
+      ).wait;
+      expect(
+        again,
+        rejected(RejectReason.haulAlreadyOpen),
+        reason: 'thả, lệch $turns',
+      );
+
+      final (_, end) = await (flushAfter(turns), service.endHaul(trip)).wait;
+      expect(end, isA<Queued>(), reason: 'thu, lệch $turns');
+    }
+  });
+
+  test('ảnh chưa có trong kho file thì không cho ghi', () async {
+    final trip = await departed();
+    final missing = 'a' * 64;
+
+    for (final write in [
+      () => service.recordNote(trip, {
+        'photo_sha256s': jsonEncode([missing]),
+      }),
+      () => service.recordProtected(trip, {'photo_sha256s': 'xx{'}),
+    ]) {
+      await expectLater(write(), throwsArgumentError);
+    }
+    await queue.flushAll();
+    expect(await rows('SELECT * FROM note'), isEmpty);
+  });
+
   test('mẻ số tăng 1, 2, 3; hoàn tác mẻ 2 rồi thả lại vẫn là mẻ 2', () async {
     final trip = await departed();
     await haulOnce(trip);

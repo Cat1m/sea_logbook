@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:drift/drift.dart';
 
@@ -90,7 +91,7 @@ class LogbookService {
     required int crewCount,
     String? gearCode,
     int? tripNo,
-  }) => _serial(() async {
+  }) => _write(() async {
     final vessel = await _profile('vessel', vesselId);
     final master = await _profile('person', masterId);
     if (vessel == null || master == null) {
@@ -164,7 +165,7 @@ class LogbookService {
     return Queued(pendingId, tripId);
   });
 
-  Future<WriteResult> startHaul(String tripId) => _serial(() async {
+  Future<WriteResult> startHaul(String tripId) => _write(() async {
     final (trip, reason) = await _openTrip(tripId, atSea: true);
     if (reason != null) return Rejected(reason);
     final hauls = (await _ofTrip(EntityType.fishingOperation, tripId)).values;
@@ -186,7 +187,7 @@ class LogbookService {
     return Queued(pendingId, id);
   });
 
-  Future<WriteResult> endHaul(String tripId) => _serial(() async {
+  Future<WriteResult> endHaul(String tripId) => _write(() async {
     final (_, reason) = await _openTrip(tripId, atSea: true);
     if (reason != null) return Rejected(reason);
     final open = (await _ofTrip(
@@ -206,7 +207,7 @@ class LogbookService {
   });
 
   Future<WriteResult> saveCatch(String operationId, List<CatchLine> lines) =>
-      _serial(() async {
+      _write(() async {
         final haul = await effectiveRecord(
           EntityType.fishingOperation,
           operationId,
@@ -288,7 +289,7 @@ class LogbookService {
     String tripId,
     LogRecord fields,
     List<({String speciesCode, int weightG})> items,
-  ) => _serial(() async {
+  ) => _write(() async {
     final (_, reason) = await _openTrip(tripId);
     if (reason != null) return Rejected(reason);
     final id = _newId();
@@ -316,48 +317,71 @@ class LogbookService {
     required String port,
     required List<int> signaturePng,
   }) => _serial(() async {
-    final (_, reason) = await _openTrip(tripId, atSea: true);
-    if (reason != null) return Rejected(reason);
-    final hauls = await _ofTrip(EntityType.fishingOperation, tripId);
-    if (hauls.values.any((h) => h['haul_end_time_ms'] == null)) {
-      return const Rejected(RejectReason.haulAlreadyOpen);
+    Future<RejectReason?> check() async {
+      final (_, reason) = await _openTrip(tripId, atSea: true);
+      if (reason != null) return reason;
+      final hauls = await _ofTrip(EntityType.fishingOperation, tripId);
+      return hauls.values.any((h) => h['haul_end_time_ms'] == null)
+          ? RejectReason.haulAlreadyOpen
+          : null;
     }
+
+    final refused = await _db.transaction(check);
+    if (refused != null) return Rejected(refused);
+    // Ngoài transaction: nối chuỗi cần kho khóa và ghi file có thể chậm.
     await _queue.flushAll();
     final signature = await _files.put(signaturePng);
-    final pendingId = await _queue.enqueue(
-      _change(EntityType.trip, tripId, tripId, {
-        'arrival_port': port,
-        'arrival_time_ms': _context.nowMs(),
-        'status': 'returned',
-        'master_signature_sha256': signature,
-      }),
-      _meta(),
-    );
-    return Queued(pendingId, tripId);
+    return _db.transaction(() async {
+      final changed = await check();
+      if (changed != null) return Rejected(changed);
+      final pendingId = await _queue.enqueue(
+        _change(EntityType.trip, tripId, tripId, {
+          'arrival_port': port,
+          'arrival_time_ms': _context.nowMs(),
+          'status': 'returned',
+          'master_signature_sha256': signature,
+        }),
+        _meta(),
+      );
+      return Queued(pendingId, tripId);
+    });
   });
 
   Future<WriteResult> submit(String tripId) => _serial(() async {
-    final (trip, reason) = await _openTrip(tripId);
-    if (reason != null) return Rejected(reason);
-    if (trip!['status'] != 'returned') {
-      return const Rejected(RejectReason.tripNotReturned);
+    Future<RejectReason?> check() async {
+      final (trip, reason) = await _openTrip(tripId);
+      if (reason != null) return reason;
+      return trip!['status'] == 'returned'
+          ? null
+          : RejectReason.tripNotReturned;
     }
+
+    final refused = await _db.transaction(check);
+    if (refused != null) return Rejected(refused);
     await _queue.flushAll();
-    final pendingId = await _queue.enqueue(
-      _change(EntityType.trip, tripId, tripId, {
-        'status': 'submitted',
-        'submitted_at_ms': _context.nowMs(),
-      }),
-      _meta(),
-    );
-    return Queued(pendingId, tripId);
+    return _db.transaction(() async {
+      final changed = await check();
+      if (changed != null) return Rejected(changed);
+      final pendingId = await _queue.enqueue(
+        _change(EntityType.trip, tripId, tripId, {
+          'status': 'submitted',
+          'submitted_at_ms': _context.nowMs(),
+        }),
+        _meta(),
+      );
+      return Queued(pendingId, tripId);
+    });
   });
 
   /// Bản ghi như người dùng đang thấy: bảng hiện tại cộng các dòng còn chờ.
-  Future<LogRecord?> effectiveRecord(EntityType type, String id) async {
-    final rows = await _query('SELECT * FROM "${type.table}" WHERE id = ?', id);
-    return (await _overlay(type, rows))[id];
-  }
+  Future<LogRecord?> effectiveRecord(EntityType type, String id) =>
+      _db.transaction(() async {
+        final rows = await _query(
+          'SELECT * FROM "${type.table}" WHERE id = ?',
+          id,
+        );
+        return (await _overlay(type, rows))[id];
+      });
 
   Future<Map<String, LogRecord>> _ofTrip(EntityType type, String tripId) async {
     final rows = await _query(
@@ -424,24 +448,44 @@ class LogbookService {
     String tripId,
     LogRecord fields, {
     required String timeColumn,
-  }) => _serial(() async {
-    final (_, reason) = await _openTrip(tripId);
-    if (reason != null) return Rejected(reason);
-    // Bộ kiểm chuỗi giả định liên kết luôn nằm trong cùng chuyến.
-    if (fields['operation_id'] case final Object haul) {
-      final hauls = await _ofTrip(EntityType.fishingOperation, tripId);
-      if (!hauls.containsKey(haul)) {
-        return const Rejected(RejectReason.unknownRecord);
+  }) async {
+    await _checkPhotos(fields['photo_sha256s']);
+    return _write(() async {
+      final (_, reason) = await _openTrip(tripId);
+      if (reason != null) return Rejected(reason);
+      // Bộ kiểm chuỗi giả định liên kết luôn nằm trong cùng chuyến.
+      if (fields['operation_id'] case final Object haul) {
+        final hauls = await _ofTrip(EntityType.fishingOperation, tripId);
+        if (!hauls.containsKey(haul)) {
+          return const Rejected(RejectReason.unknownRecord);
+        }
+      }
+      final id = _newId();
+      final pendingId = await _queue.enqueue(
+        _change(type, id, tripId, {timeColumn: _context.nowMs(), ...fields}),
+        _meta(),
+        slot: fields['lat_e6'] == null ? PositionSlot.point : null,
+      );
+      return Queued(pendingId, id);
+    });
+  }
+
+  /// Ảnh thiếu file sẽ khiến chuỗi bị báo can thiệp oan về sau.
+  Future<void> _checkPhotos(Object? list) async {
+    if (list == null) return;
+    Object? decoded;
+    try {
+      decoded = list is String ? jsonDecode(list) : null;
+    } on FormatException {
+      decoded = null;
+    }
+    if (decoded is! List) throw ArgumentError.value(list, 'photo_sha256s');
+    for (final sha in decoded) {
+      if (sha is! String || await _files.read(sha) == null) {
+        throw ArgumentError.value(sha, 'photo_sha256s', 'chưa có file');
       }
     }
-    final id = _newId();
-    final pendingId = await _queue.enqueue(
-      _change(type, id, tripId, {timeColumn: _context.nowMs(), ...fields}),
-      _meta(),
-      slot: fields['lat_e6'] == null ? PositionSlot.point : null,
-    );
-    return Queued(pendingId, id);
-  });
+  }
 
   Change _change(EntityType type, String id, String tripId, LogRecord patch) =>
       Change(type: type, entityId: id, tripId: tripId, patch: patch);
@@ -453,6 +497,11 @@ class LogbookService {
     authorId: _context.authorId,
     clock: _context.clockMark(),
   );
+
+  /// Đọc, kiểm và đưa vào hàng đợi trong một transaction: nếu việc nối chuỗi
+  /// chen vào giữa, dòng đang chờ sẽ không thấy ở cả hai bảng.
+  Future<T> _write<T>(Future<T> Function() task) =>
+      _serial(() => _db.transaction(task));
 
   /// Xếp hàng các lệnh ghi: bấm hai lần liền phải thấy kết quả của lần trước.
   Future<T> _serial<T>(Future<T> Function() task) async {

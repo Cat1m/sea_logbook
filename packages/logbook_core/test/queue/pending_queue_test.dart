@@ -183,6 +183,27 @@ void main() {
     expect(await queue.drain(), 1);
   });
 
+  test('giờ máy chỉnh lùi vài giây không làm mất cửa sổ hoàn tác', () async {
+    await queue.enqueue(haul({}), testMeta());
+    now -= 3000;
+
+    expect(await queue.drain(), 0);
+    expect(await queue.undoLast(), isTrue);
+  });
+
+  test('dòng chờ có loại lạ được giữ lại, không làm kẹt hàng đợi', () async {
+    await queue.enqueue(haul({}), testMeta());
+    await db.customStatement(
+      'UPDATE pending_write SET change_json = '
+      "replace(change_json, 'fishing_operation', 'loai_la')",
+    );
+    await queue.enqueue(haul({}, id: 'h2'), testMeta());
+
+    expect(await queue.flushAll(), 1);
+    expect(await queue.pendingChanges(), isEmpty);
+    expect(await queue.failedCount(), 1);
+  });
+
   test('cờ giờ được gắn lúc nối, so với mục trước của chuyến', () async {
     await queue.enqueue(
       haul({'set_time_ms': 500, 'sequence_no': 1}),

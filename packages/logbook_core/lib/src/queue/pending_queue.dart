@@ -224,8 +224,9 @@ class PendingQueue {
 
   bool _ready(PendingWriteData row) {
     final age = _nowMs() - row.createdAtMs;
-    // Tuổi âm: đồng hồ máy bị vặn lùi, chờ tiếp sẽ kẹt tới "tương lai".
-    if (age < 0) return true;
+    // Đồng hồ bị vặn lùi xa thì chờ tiếp sẽ kẹt tới "tương lai"; lùi vài giây
+    // do tự đồng bộ giờ thì vẫn giữ cửa sổ hoàn tác.
+    if (age < -undoWindowMs) return true;
     return age >= undoWindowMs &&
         (row.positionSlot == null || age >= positionWaitMs);
   }

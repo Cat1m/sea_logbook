@@ -25,8 +25,10 @@ enum EntityType {
 
   String get table => source ?? wire;
 
-  static EntityType fromWire(String wire) =>
-      values.firstWhere((type) => type.wire == wire);
+  static EntityType fromWire(String wire) => values.firstWhere(
+    (type) => type.wire == wire,
+    orElse: () => throw FormatException('loại bản ghi lạ', wire),
+  );
 }
 
 class Change {
