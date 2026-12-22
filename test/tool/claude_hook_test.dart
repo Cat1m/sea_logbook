@@ -25,12 +25,7 @@ void main() {
     });
 
     test('editing normal source is allowed', () {
-      expect(
-        blockReason(
-          'lib/src/features/home/home_page.dart',
-        ),
-        isNull,
-      );
+      expect(blockReason('lib/src/features/home/home_page.dart'), isNull);
     });
 
     test('Windows absolute paths with backslashes are normalized', () {
@@ -83,6 +78,23 @@ void main() {
         ]);
       },
     );
+  });
+
+  test('file .dart trong thư mục mới chưa track vẫn kích hoạt gate', () async {
+    final dir = await Directory.systemTemp.createTemp('hook_git');
+    addTearDown(() => dir.delete(recursive: true));
+    await Process.run('git', ['init', '-q'], workingDirectory: dir.path);
+    await File('${dir.path}/lib/src/ledger/a.dart').create(recursive: true);
+
+    final status = await Process.run(
+      'git',
+      gitStatusArgs,
+      workingDirectory: dir.path,
+    );
+
+    expect(changedDartFiles(status.stdout as String), [
+      'lib/src/ledger/a.dart',
+    ]);
   });
 
   group('process (real stdin → exit code)', () {

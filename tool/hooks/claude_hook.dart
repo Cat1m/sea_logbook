@@ -101,11 +101,11 @@ bool shouldRunStopGate({
   return changedDartFiles(porcelain).isNotEmpty;
 }
 
+// Thiếu cờ này git gộp thư mục mới thành một dòng, gate sẽ không thấy file .dart bên trong.
+const gitStatusArgs = ['status', '--porcelain', '--untracked-files=all'];
+
 Future<int> _runStopGate(Map<String, Object?> input) async {
-  final status = await Process.run('git', [
-    'status',
-    '--porcelain',
-  ], runInShell: true);
+  final status = await Process.run('git', gitStatusArgs, runInShell: true);
   if (!shouldRunStopGate(input: input, porcelain: status.stdout as String)) {
     return 0;
   }
