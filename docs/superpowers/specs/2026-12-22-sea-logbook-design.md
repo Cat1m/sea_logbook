@@ -2,7 +2,7 @@
 
 ## Context
 
-- **Nguồn:** `D:\Downloads\Spec App nhật ký khai thác offline (E-logbook).pdf` (23 trang, 21/12/2026).
+- **Nguồn:** "Spec App nhật ký khai thác offline (E-logbook)" (không nằm trong repo) (23 trang, 21/12/2026).
 - **Mục đích:** side project cho CV, phát hành thật trên Google Play và App Store.
 - **Vấn đề app giải:** thuyền trưởng ghi nhật ký giữa biển 10–20 ngày không mạng; dữ liệu phải bền và sửa ngầm phải lộ ra.
 - **Không phải:** app nhà nước, không nộp hồ sơ thay eCDT.
@@ -50,7 +50,7 @@ sea_logbook/                 (pub workspace)
 - State: Cubit + get_it/injectable + go_router, như repo tham khảo. Cubit chỉ biết interface repository.
 - Repository trả kết quả bằng sealed class của Dart 3, không kéo `dartz` sang.
 
-**Lấy từ `D:\my_project\flutter\flutter_clean_arch_demo`:** `tool/check_layers.dart`, `tool/layer_rules.dart`, `tool/hooks/`,
+**Lấy từ `flutter_clean_arch_demo`:** `tool/check_layers.dart`, `tool/layer_rules.dart`, `tool/hooks/`,
 `.claude/settings.json`, `analysis_options.yaml`, `.github/workflows/ci.yaml` (bỏ phần Rust), `core/logging`, `core/ui/theme`,
 `core/navigation`, font Roboto, cách ký release trong `android/app/build.gradle.kts`.
 **Không lấy:** `core/network`, `core/auth`, Error Bus, Rust, Firebase, Syncfusion.
@@ -92,13 +92,13 @@ Kỹ thuật: **hàng đợi chờ bền** (`pending_write`, vào trước ra tr
 
 | | Android | iOS |
 |---|---|---|
-| Nguồn | Giờ của điểm GPS, ép dùng LocationManager thay fused provider | Giờ máy, `time_source = device` |
+| Nguồn | Giờ của điểm đọc thẳng từ `GPS_PROVIDER` qua platform channel | Giờ máy, `time_source = device` |
 | Lệch quá 5 phút | cờ `clock_skew` | không so được với vệ tinh |
 | Chỉnh giờ khi đang bật máy | cờ `clock_jump` | cờ `clock_jump` |
 
 - `clock_jump`: so mức thay đổi của giờ máy với đồng hồ đếm từ lúc khởi động (platform channel nhỏ). Máy khởi động lại thì đặt mốc mới.
-- **Chưa chắc:** chưa tìm được tài liệu xác nhận `geolocator` trả giờ vệ tinh trên Android. Mốc 0 đo trên máy thật; nếu sai thì
-  viết platform channel đọc thẳng `GPS_PROVIDER`.
+- Đã đo trên Pixel 7a (`docs/superpowers/spikes/2026-gio-gps.md`): `position.timestamp` của `geolocator` đi theo đồng hồ máy
+  vì plugin dùng fused provider trên Android 12+. Không có điểm từ `GPS_PROVIDER` thì để trống giờ GPS.
 - Vi phạm thứ tự thời gian: vẫn cho lưu, gắn cờ `time_order`.
 
 ## Chỗ lệch khác so với từ điển dữ liệu
@@ -144,7 +144,8 @@ Bộ sinh nằm trong `logbook_core`, nhận seed, đồng hồ và bộ sinh ID
 - CLI trên PC: `dart run tool/seed_trip.dart --seed 42 --days 15 [--tamper] [--skew 30] --out demo.sqlite`
 - Trong app: nút "Thử chuyến demo" (có trong bản release cho người duyệt store); giả lập sửa ngầm chỉ có ở màn hình demo.
 
-Dữ liệu demo luôn mang nhãn DEMO và xóa được riêng.
+Dữ liệu demo luôn mang nhãn DEMO và xóa được riêng: app mở một database riêng (`demo.sqlite`, thư mục file riêng), xóa demo là
+xóa file. Lõi từ chối sinh demo vào database đã có dữ liệu.
 
 ## Phát hành: các lỗi hay dính
 
@@ -196,7 +197,7 @@ Mỗi phần viết test trước, thấy fail đúng lý do rồi mới viết 
 
 ## Sau khi duyệt
 
-1. Tạo `D:\my_project\flutter\sea_logbook`, `git init`, lưu tài liệu này vào `docs/superpowers/specs/2026-12-22-sea-logbook-design.md`.
+1. Tạo `sea_logbook`, `git init`, lưu tài liệu này vào `docs/superpowers/specs/2026-12-22-sea-logbook-design.md`.
 2. Dùng skill `superpowers:writing-plans` viết kế hoạch chi tiết cho mốc 0–2; các mốc sau viết khi tới, dựa trên kết quả spike.
 3. Tạo repo GitHub và `.agent_chien/`: hỏi bạn trước.
 

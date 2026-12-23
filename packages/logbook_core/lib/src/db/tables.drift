@@ -1,0 +1,180 @@
+CREATE TABLE trip (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  vessel_id TEXT,
+  master_id TEXT,
+  trip_no_in_year INTEGER,
+  logbook_code TEXT,
+  logbook_book_no TEXT,
+  main_gear_code TEXT,
+  crew_count INTEGER,
+  departure_port TEXT,
+  departure_time_ms INTEGER,
+  arrival_port TEXT,
+  arrival_time_ms INTEGER,
+  main_fishing_grounds TEXT,
+  status TEXT,
+  submitted_at_ms INTEGER,
+  master_signature_sha256 TEXT
+);
+
+CREATE TABLE fishing_operation (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  sequence_no INTEGER,
+  gear_code TEXT,
+  set_time_ms INTEGER,
+  set_lat_e6 INTEGER,
+  set_lon_e6 INTEGER,
+  set_position_source TEXT,
+  set_sea_area_code TEXT,
+  haul_end_time_ms INTEGER,
+  haul_end_lat_e6 INTEGER,
+  haul_end_lon_e6 INTEGER,
+  haul_end_position_source TEXT,
+  haul_end_sea_area_code TEXT,
+  notes TEXT
+);
+
+CREATE TABLE catch_item (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  operation_id TEXT,
+  species_code TEXT,
+  species_name_entered TEXT,
+  species_list_version TEXT,
+  weight_g INTEGER,
+  is_estimate INTEGER,
+  fate TEXT
+);
+
+CREATE TABLE protected_species_event (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  operation_id TEXT,
+  species_code TEXT,
+  observed_at_ms INTEGER,
+  lat_e6 INTEGER,
+  lon_e6 INTEGER,
+  count_est INTEGER,
+  weight_per_ind_g INTEGER,
+  size_est_mm INTEGER,
+  encounter_type TEXT,
+  condition TEXT,
+  notes TEXT,
+  photo_sha256s TEXT
+);
+
+CREATE TABLE transshipment (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  occurred_at_ms INTEGER,
+  lat_e6 INTEGER,
+  lon_e6 INTEGER,
+  receiver_registration TEXT,
+  receiver_license TEXT,
+  receiver_signature_sha256 TEXT
+);
+
+CREATE TABLE transshipment_item (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  transshipment_id TEXT,
+  species_code TEXT,
+  weight_g INTEGER
+);
+
+CREATE TABLE note (
+  id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  occurred_at_ms INTEGER,
+  lat_e6 INTEGER,
+  lon_e6 INTEGER,
+  text TEXT AS noteText,
+  photo_sha256s TEXT
+);
+
+CREATE TABLE person (
+  id TEXT NOT NULL PRIMARY KEY,
+  role TEXT,
+  full_name TEXT,
+  date_of_birth TEXT,
+  address TEXT,
+  phone TEXT
+);
+
+CREATE TABLE vessel (
+  id TEXT NOT NULL PRIMARY KEY,
+  registration_number TEXT,
+  vessel_name TEXT,
+  flag_country TEXT,
+  length_overall_mm INTEGER,
+  engine_power_w INTEGER,
+  owner_id TEXT,
+  license_number TEXT,
+  license_expiry TEXT,
+  main_gear_code TEXT,
+  secondary_gear_codes TEXT,
+  home_port TEXT,
+  has_gps INTEGER
+);
+
+CREATE TABLE gear_spec (
+  id TEXT NOT NULL PRIMARY KEY,
+  vessel_id TEXT,
+  gear_code TEXT,
+  line_length_mm INTEGER,
+  hook_count INTEGER,
+  net_length_mm INTEGER,
+  net_height_mm INTEGER,
+  mouth_circumference_mm INTEGER,
+  headline_length_mm INTEGER,
+  mesh_size_um INTEGER,
+  light_power_mw INTEGER,
+  other_spec TEXT
+);
+
+CREATE TABLE ledger (
+  entry_id TEXT NOT NULL PRIMARY KEY,
+  trip_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  entity_type TEXT NOT NULL,
+  entity_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  supersedes_id TEXT,
+  is_deleted INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  prev_hash TEXT NOT NULL,
+  record_hash TEXT NOT NULL,
+  UNIQUE (trip_id, seq)
+) AS LedgerRow;
+
+CREATE INDEX ledger_entity ON ledger (entity_type, entity_id, version);
+
+CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger BEGIN
+  SELECT RAISE(ABORT, 'ledger chỉ được ghi thêm');
+END;
+
+CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger BEGIN
+  SELECT RAISE(ABORT, 'ledger chỉ được ghi thêm');
+END;
+
+CREATE TABLE chain_head (
+  trip_id TEXT NOT NULL,
+  key_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  mac TEXT NOT NULL,
+  PRIMARY KEY (trip_id, key_id)
+);
+
+CREATE TABLE pending_write (
+  id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
+  batch_id INTEGER NOT NULL,
+  trip_id TEXT NOT NULL,
+  change_json TEXT NOT NULL,
+  meta_json TEXT NOT NULL,
+  position_slot TEXT,
+  created_at_ms INTEGER NOT NULL,
+  error TEXT
+);
